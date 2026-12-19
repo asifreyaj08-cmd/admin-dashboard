@@ -116,7 +116,7 @@
                 <svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
                 Course Categories
             </a>
-            <a href="#" class="nav-item" data-soon="Reports">
+            <a href="#reports" class="nav-item" data-nav data-view="reports">
                 <svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M10 17v-3M13 17v-5M16 17v-2"/></svg>
                 Reports
             </a>
@@ -222,6 +222,7 @@
                                 <option value="{{ $d }}">{{ $d }}</option>
                             @endforeach
                         </select>
+                        <button type="button" class="btn-update" id="btn-add">+ Add Student</button>
                     </div>
                 </div>
                 <div class="tbl-wrap">
@@ -236,7 +237,39 @@
                     </table>
                 </div>
                 <p class="count" id="stu-count"></p>
+                <div class="pager" id="stu-pager" hidden></div>
             </section>
+
+            {{-- what was added / edited from this page (read from the student_edits table) --}}
+            <section id="changes" class="panel" hidden>
+                <h3 class="bold">Recent Changes</h3>
+                <ul class="changes" id="changes-list"></ul>
+            </section>
+
+            {{-- ================= REPORTS ================= --}}
+            <div id="view-reports" hidden>
+                <div class="tbl-card">
+                    <div class="toolbar">
+                        <div class="tt"><h3>Admission Report</h3></div>
+                        <div class="tools">
+                            <select id="rep-session" aria-label="Year">
+                                @foreach (['2026-2027', '2025-2026', '2024-2025', '2023-2024', '2022-2023'] as $s)
+                                    <option value="{{ $s }}">{{ $s }}</option>
+                                @endforeach
+                            </select>
+                            <select id="rep-dept" aria-label="Branch / Department">
+                                <option value="">All Departments</option>
+                                @foreach ($departments as $d)
+                                    <option value="{{ $d }}">{{ $d }}</option>
+                                @endforeach
+                            </select>
+                            <label class="rep-check"><input type="checkbox" id="rep-students"> Student list</label>
+                            <button type="button" class="btn-update" id="rep-download" disabled>Download PDF</button>
+                        </div>
+                    </div>
+                    <div class="rep-body" id="rep-body"></div>
+                </div>
+            </div>
 
             {{-- ===== Department and Faculty of Studies: each has its own view (own numbers, own charts, own student list) ===== --}}
             @foreach (['department' => 'Department', 'faculty' => 'Faculty of Studies'] as $key => $label)
@@ -285,6 +318,12 @@
                             <span class="ico"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg></span>
                             <h3>Student List</h3>
                         </div>
+                        <div class="tools">
+                            <div class="search">
+                                <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                                <input type="search" id="{{ $key }}-search" placeholder="Search students..." autocomplete="off">
+                            </div>
+                        </div>
                     </div>
                     <div class="tbl-wrap">
                         <table class="stu">
@@ -298,6 +337,7 @@
                         </table>
                     </div>
                     <p class="count" id="{{ $key }}-count"></p>
+                    <div class="pager" id="{{ $key }}-pager" hidden></div>
                 </div>
             </div>
             @endforeach
@@ -315,7 +355,7 @@
             <div class="fgrid">
                 <label>Name<input id="f-name" required></label>
                 <label>Father's name<input id="f-father" required></label>
-                <label>Course<input id="f-course" required></label>
+                <label>Course<select id="f-program" required></select></label>
                 <label>Category
                     <select id="f-category" required>
                         <option>General</option><option>OBC</option><option>SC/ST</option><option>PWD</option>
@@ -325,12 +365,13 @@
                 <label>Email<input id="f-email" type="email" required></label>
                 <label>Date of birth<input id="f-dob" type="date" required></label>
             </div>
-            <label class="full">Reason for correction (required)
+            <label class="full"><span id="reason-text">Reason for correction (required)</span>
                 <textarea id="f-reason" rows="2" required placeholder="Example: category certificate shows OBC"></textarea>
             </label>
+            <p class="form-error" id="form-error" hidden></p>
             <div class="actions">
                 <button type="button" class="btn-ghost" id="modal-cancel">Cancel</button>
-                <button type="submit" class="btn-update">Save changes</button>
+                <button type="submit" class="btn-update" id="modal-save">Save changes</button>
             </div>
         </form>
     </div>
@@ -340,47 +381,44 @@
 
 @verbatim
 <script>
-    /* ============ DEMO DATA (Phase 1) ============ */
-    const DEMO = {
-        summary: { total: 1500, university: 900, school: 600, rca: 200 },
-        categories: [
-            { name: 'General', count: 570, color: '#4472C4' },
-            { name: 'OBC',     count: 450, color: '#ED7D31' },
-            { name: 'SC/ST',   count: 390, color: '#FFC000' },
-            { name: 'PWD',     count: 90,  color: '#C9C9C9' }
-        ],
-        university: [480, 400, 200, 150, 50],
-        school:     [480, 400, 200, 150, 50],
-        students: [
-            { student_id: 'JMI26-1042', name: 'Aarav Sharma',      father_name: 'Rajesh Sharma',   badge: 'Engineering',     department: 'Department Of Computer Engineering', faculty: 'Faculty of Engineering And Technology', course: 'B.Tech. Computer Engineering', category: 'General', phone: '98765 21040', email: 'aarav.sharma@example.com', dob: '2007-04-18' },
-            { student_id: 'JMI26-1057', name: 'Zoya A. Khan',      father_name: 'Imran Khan',      badge: 'Science',         department: 'Department Of Physics',              faculty: 'Faculty of Sciences',                   course: 'B.Sc. Physics',                category: 'OBC',     phone: '98102 34567', email: 'zoya.khan@example.com',    dob: '2006-11-03' },
-            { student_id: 'JMI26-1091', name: 'Kabir Mehta',       father_name: 'Sanjay Mehta',    badge: 'Management',      department: 'Department Of Management Studies',   faculty: 'Faculty of Management Studies',         course: 'M.B.A.',                       category: 'General', phone: '98910 44552', email: 'kabir.mehta@example.com',  dob: '2003-08-21' },
-            { student_id: 'JMI26-1118', name: 'Inaya R. Siddiqui', father_name: 'Rashid Siddiqui', badge: 'Humanities',      department: 'Department Of History And Culture',  faculty: 'Faculty of Humanities And Languages',   course: 'M.A. History',                 category: 'OBC',     phone: '99718 62804', email: 'inaya.s@example.com',      dob: '2002-02-14' },
-            { student_id: 'JMI26-1144', name: 'Vihaan Rao',        father_name: 'Nitin Rao',       badge: 'Law',             department: 'Department Of Law',                  faculty: 'Faculty of Law',                        course: 'Ph.D. Law',                    category: 'SC/ST',   phone: '99106 73125', email: 'vihaan.rao@example.com',   dob: '1999-07-29' },
-            { student_id: 'JMI26-1173', name: 'Meher Ali',         father_name: 'Sameer Ali',      badge: 'Education',       department: 'Department Of Educational Studies',  faculty: 'Faculty of Education',                  course: 'Diploma in Education',         category: 'PWD',     phone: '98188 21976', email: 'meher.ali@example.com',    dob: '2005-05-09' },
-            { student_id: 'JMI26-1206', name: 'Reyansh K. Gupta',  father_name: 'Kunal Gupta',     badge: 'Social Sciences', department: 'Department Of Sociology',            faculty: 'Faculty of Social Sciences',            course: 'M.A. Sociology',               category: 'General', phone: '98684 19230', email: 'reyansh.g@example.com',    dob: '2004-12-17' },
-            { student_id: 'JMI26-1231', name: 'Sara Hussain',      father_name: 'Arif Hussain',    badge: 'Engineering',     department: 'Department Of Civil Engineering',    faculty: 'Faculty of Engineering And Technology', course: 'M.Tech. Civil Engineering',    category: 'OBC',     phone: '99582 67041', email: 'sara.hussain@example.com', dob: '2001-09-06' }
-        ]
-    };
-
-    /* ============ DATA FUNCTIONS: the only 3 things that change in later phases ============ */
-    async function fetchDashboard(session) { return DEMO; }                       // Phase 3: fetch('/api/dashboard?session=' + session)
-    async function fetchStudents()         { return DEMO.students; }              // Phase 3: fetch('/api/students')
-    async function saveStudent(id, data, reason) {                                // Phase 4: PUT /api/students/{id}
-        const s = DEMO.students.find(x => x.student_id === id);
-        const changes = [];
-        Object.keys(data).forEach(k => { if (s[k] !== data[k]) { changes.push({ field: k, old: s[k], new: data[k], reason }); s[k] = data[k]; } });
-        console.table(changes);   // Phase 4 will store these rows in the student_edits table
-        return s;
-    }
+    /* =====================================================================
+       This page reads everything from the MySQL database through /api/... (DashboardApiController).
+       Nothing on this page is typed in by hand any more.
+       ===================================================================== */
 
     /* ============ HELPERS ============ */
     const $ = (id) => document.getElementById(id);
-    const esc = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const fmtDob = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const initials = (n) => { const w = n.split(' ').filter(Boolean); return ((w[0] || '')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtNum = (v) => Number(v).toLocaleString('en-IN');
+    const fmtDob = (iso) => { const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? esc(iso) : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); };
+    const fmtDateTime = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+    const initials = (n) => { const w = String(n).split(' ').filter(Boolean); return ((w[0] || '')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
     let toastTimer;
-    function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200); }
+    function toast(msg, ms = 2400) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
+
+    /* ============ TALKING TO THE SERVER ============ */
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    async function api(method, url, body) {
+        const res = await fetch(url, {
+            method, credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+            body: body ? JSON.stringify(body) : undefined
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { const err = new Error(data.message || 'Request failed (' + res.status + ')'); err.errors = data.errors || null; throw err; }
+        return data;
+    }
+    const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)).toString();
+    const session = () => $('session').value;
+
+    const CAT_COLORS = { 'General': '#4472C4', 'OBC': '#ED7D31', 'SC/ST': '#FFC000', 'PWD': '#C9C9C9' };
+    const withColors = (d) => ({ ...d, categories: d.categories.map(c => ({ ...c, color: CAT_COLORS[c.name] })) });
+
+    const fetchDashboard    = async () => withColors(await api('GET', '/api/dashboard?' + qs({ session: session() })));
+    const fetchScopedStats  = async (kind, name) => withColors(await api('GET', '/api/stats?' + qs({ kind, name, session: session() })));
+    const fetchStudentsPage = (params) => api('GET', '/api/students?' + qs({ session: session(), ...params }));
+    const fetchChanges      = () => api('GET', '/api/changes');
+    const fetchPrograms     = () => api('GET', '/api/programs');
 
     /* ============ CHARTS ============ */
     const STAGES = ['Applied', 'Entrance', 'Selected', 'Took Admission', 'Seat Vacant'];
@@ -436,7 +474,6 @@
     const pieChart    = makePie('chart-pie');
     const uniChart    = makeBar('chart-uni',    UNI_COLORS);
     const schoolChart = makeBar('chart-school', SCHOOL_COLORS);
-    const fmtNum = (v) => v.toLocaleString('en-IN');
 
     /* draws pie + legend + 2 bar charts from one data object (used by Dashboard, Department and Faculty views) */
     function paintCharts(ch, legendId, d) {
@@ -459,36 +496,6 @@
         paintCharts({ pie: pieChart, uni: uniChart, school: schoolChart }, 'legend', d);
     }
 
-    /* ---- Department / Faculty views: every department and faculty gets its OWN numbers (dummy data for now) ---- */
-    const CAT_COLORS = ['#4472C4', '#ED7D31', '#FFC000', '#C9C9C9'];
-    function hashText(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
-    function seededRandom(seed) {
-        return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    }
-    function admissionFunnel(admitted, rand) {            // Applied > Entrance > Selected > Took Admission, Seat Vacant = Selected - Took
-        const selected = Math.round(admitted * (1.1 + rand() * 0.2));
-        const entrance = Math.round(selected * (1.5 + rand() * 0.8));
-        const applied  = Math.round(entrance * (1.1 + rand() * 0.3));
-        return [applied, entrance, selected, admitted, selected - admitted];
-    }
-    function dummyScopedStats(kind, name) {               // same name always gives same numbers. University data only (no school / R.C.A.)
-        const rand = seededRandom(hashText(kind + ':' + name));
-        const intake   = Math.round(30 + rand() * 170);               // students who took admission this session
-        const total    = Math.round(intake * (2 + rand() * 1.2));     // all students studying now (all years)
-        const programs = 3 + Math.floor(rand() * 10);
-        const funnel   = admissionFunnel(intake, rand);
-        const pwdShare = 0.03 + rand() * 0.05, w = [0.35 + rand() * 0.15, 0.25 + rand() * 0.1, 0.15 + rand() * 0.1];
-        const wSum = w.reduce((a, b) => a + b, 0);
-        const counts = w.map(x => Math.round(total * (1 - pwdShare) * x / wSum));
-        counts.push(total - counts.reduce((a, b) => a + b, 0));
-        return {
-            summary: { total, programs, admitted: funnel[3], vacant: funnel[4] },
-            categories: ['General', 'OBC', 'SC/ST', 'PWD'].map((n, i) => ({ name: n, count: counts[i], color: CAT_COLORS[i] })),
-            university: funnel
-        };
-    }
-    async function fetchScopedStats(kind, name) { return dummyScopedStats(kind, name); }   // Phase 3: fetch('/api/' + kind + '/' + name + '/stats')
-
     const scopedCharts = {};                                // created the first time a view is opened
     function paintScoped(kind, d) {
         if (!scopedCharts[kind]) scopedCharts[kind] = { pie: makePie(kind + '-pie'), uni: makeBar(kind + '-uni', UNI_COLORS) };
@@ -499,21 +506,34 @@
         paintCharts(scopedCharts[kind], kind + '-legend', d);
     }
 
+
     /* ============ STUDENT TABLES + VIEWS ============ */
     /* Students, Department and Faculty of Studies are 3 separate views. Only one is shown at a time. */
-    let students = [];
-    const state = { search: '', deptSelect: '' };      // filters of the Students view only
-    const view  = { name: 'dashboard', value: '' };    // which view is open now
-    const VIEW_SECTIONS = { dashboard: ['overview', 'admissions'], department: ['view-department'], faculty: ['view-faculty'], students: ['students'] };
+    const VIEW_SECTIONS = { dashboard: ['overview', 'admissions'], department: ['view-department'], faculty: ['view-faculty'], students: ['students', 'changes'], reports: ['view-reports'] };
+    const TABLES = {
+        students:   { body: 'stu-body',        count: 'stu-count',        pager: 'stu-pager' },
+        department: { body: 'department-body', count: 'department-count', pager: 'department-pager' },
+        faculty:    { body: 'faculty-body',    count: 'faculty-count',    pager: 'faculty-pager' }
+    };
+    const pageOf  = { students: 1, department: 1, faculty: 1 };
+    const loadSeq = { students: 0, department: 0, faculty: 0 };
+    const rowCache = {};                                   // student_id -> row (used by the edit popup)
+    const SEARCH_ID = { students: 'search', department: 'department-search', faculty: 'faculty-search' };
+    const state = { search: { students: '', department: '', faculty: '' }, deptSelect: '' };   // search text of each list, department filter of the Students list
+    const view  = { name: 'dashboard', value: '' };        // which view is open now
 
     const PENCIL = '<svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+    function changeBadge(s) {
+        const tip = s.last_change ? ` title="Last change: ${esc(fmtDateTime(s.last_change))}"` : '';
+        return (s.is_new ? `<span class="tag tag-new"${tip}>NEW</span>` : '') + (s.is_edited ? `<span class="tag tag-edit"${tip}>EDITED</span>` : '');
+    }
     function rowHtml(s) {
         return `
-            <tr>
+            <tr class="${s.is_new ? 'row-new' : (s.is_edited ? 'row-edited' : '')}">
                 <td class="sid">${esc(s.student_id)}</td>
-                <td><span class="nm"><span class="av">${esc(initials(s.name))}</span>${esc(s.name)}</span></td>
+                <td><span class="nm"><span class="av">${esc(initials(s.name))}</span>${esc(s.name)}</span>${changeBadge(s)}</td>
                 <td>${esc(s.father_name)}</td>
-                <td><span class="badge">${esc(s.badge || s.department.replace(/^Department Of /, ''))}</span></td>
+                <td><span class="badge">${esc((s.department || 'School / R.C.A.').replace(/^Department Of /, ''))}</span></td>
                 <td>${esc(s.course)}</td>
                 <td>${esc(s.category)}</td>
                 <td>${esc(s.phone)}</td>
@@ -522,32 +542,75 @@
                 <td><button type="button" class="btn-edit" data-id="${esc(s.student_id)}">${PENCIL}Edit</button></td>
             </tr>`;
     }
-    function fillTable(bodyId, countId, rows, countText) {
-        $(bodyId).innerHTML = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="10" class="empty">No students found.</td></tr>';
-        $(countId).textContent = countText;
+    function renderPager(key, res) {
+        const el = $(TABLES[key].pager);
+        el.hidden = res.last_page <= 1;
+        el.innerHTML = `<button type="button" class="btn-ghost" data-page="${res.page - 1}" ${res.page <= 1 ? 'disabled' : ''}>&larr; Previous</button>`
+            + `<span>Page ${res.page} of ${res.last_page}</span>`
+            + `<button type="button" class="btn-ghost" data-page="${res.page + 1}" ${res.page >= res.last_page ? 'disabled' : ''}>Next &rarr;</button>`;
     }
-    function renderStudents() {
-        const q = state.search.trim().toLowerCase();
-        const rows = students.filter(s =>
-            (!state.deptSelect || s.department === state.deptSelect) &&
-            (!q || [s.student_id, s.name, s.father_name, s.course, s.email, s.phone].some(v => v.toLowerCase().includes(q)))
-        );
-        fillTable('stu-body', 'stu-count', rows, `Showing ${rows.length} of ${students.length} students`);
+    /* asks the server for one page of students (search, department filter, faculty filter all happen in SQL) */
+    async function loadTable(key) {
+        const cfg = TABLES[key], seq = ++loadSeq[key];
+        const params = { page: pageOf[key], per_page: 20, search: state.search[key].trim() };
+        if (key === 'students') params.department = state.deptSelect;
+        else params[key] = view.value;
+        const res = await fetchStudentsPage(params);
+        if (seq !== loadSeq[key]) return;                  // an newer request was already made
+        pageOf[key] = res.page;
+        res.data.forEach(s => { rowCache[s.student_id] = s; });
+        $(cfg.body).innerHTML = res.data.length ? res.data.map(rowHtml).join('')
+            : `<tr><td colspan="10" class="empty">${res.searching ? 'No student matches your search.' : 'No students are listed here. Type in the search box to find a student.'}</td></tr>`;
+        const from = res.total ? (res.page - 1) * res.per_page + 1 : 0, to = Math.min(res.page * res.per_page, res.total);
+        $(cfg.count).textContent = res.searching
+            ? `Search result: ${fmtNum(res.total)} of ${fmtNum(res.all_total)} students`
+            : `Showing ${fmtNum(from)}–${fmtNum(to)} of ${fmtNum(res.total)} listed students. Search to find any of the ${fmtNum(res.all_total)} students.`;
+        renderPager(key, res);
     }
+    Object.keys(TABLES).forEach(key => $(TABLES[key].pager).addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-page]'); if (!b || b.disabled) return;
+        pageOf[key] = Number(b.dataset.page);
+        loadTable(key).catch(showLoadError);
+    }));
+
+    /* ---- "Recent changes": what was added / edited from this page ---- */
+    const FIELD_LABELS = { name: 'Name', father_name: "Father's name", course: 'Course', category: 'Category', phone: 'Phone', email: 'Email', dob: 'Date of birth' };
+    function renderChanges(list) {
+        $('changes-list').innerHTML = list.length ? list.map(c => {
+            const when = `<time>${esc(fmtDateTime(c.changed_at))}</time>`;
+            if (c.action === 'ADD') {
+                return `<li><span class="tag tag-new">NEW</span><div><b>${esc(c.student_name)}</b> <span class="muted2">(${esc(c.student_code)})</span> was added ${c.reason ? `<span class="muted2">· Note: ${esc(c.reason)}</span>` : ''}${when}</div></li>`;
+            }
+            const show = (v) => c.field_name === 'dob' ? fmtDob(v) : esc(v);
+            return `<li><span class="tag tag-edit">EDITED</span><div><b>${esc(c.student_name)}</b> <span class="muted2">(${esc(c.student_code)})</span> · ${esc(FIELD_LABELS[c.field_name] || c.field_name)}: <s>${show(c.old_value)}</s> &rarr; <b>${show(c.new_value)}</b> <span class="muted2">· Reason: ${esc(c.reason)}</span>${when}</div></li>`;
+        }).join('') : '<li class="empty">Nothing has been added or edited yet.</li>';
+    }
+    async function loadChanges() { renderChanges((await fetchChanges()).data); }
+
+    /* ---- Department / Faculty page: cards + charts of that one department / faculty ---- */
     async function renderScoped() {
         const kind = view.name, value = view.value;
         if (kind !== 'department' && kind !== 'faculty') return;
         $(kind + '-title').textContent = value;
-        const rows = students.filter(s => s[kind] === value);
-        const d = await fetchScopedStats(kind, value);
+        const [d] = await Promise.all([fetchScopedStats(kind, value), loadTable(kind)]);
         if (view.name !== kind || view.value !== value) return;          // user already clicked something else
         paintScoped(kind, d);
-        fillTable(kind + '-body', kind + '-count', rows, `Showing ${rows.length} sample record${rows.length === 1 ? '' : 's'} of ${fmtNum(d.summary.total)} students`);
     }
-    function renderTable() { renderStudents(); renderScoped(); }
+
+    const showLoadError = (e) => toast('Could not load data: ' + e.message, 5000);
+    /* reloads whatever is on screen right now */
+    async function refreshCurrent() {
+        try {
+            if (view.name === 'dashboard') renderDashboard(await fetchDashboard());
+            else if (view.name === 'students') await Promise.all([loadTable('students'), loadChanges()]);
+            else if (view.name === 'reports') await loadReport();
+            else await renderScoped();
+        } catch (e) { showLoadError(e); }
+    }
 
     function showView(name, value = '') {
-        view.name = name; view.value = value;
+        view.name = name; view.value = value; pageOf[name] = 1;
+        if (name === 'department' || name === 'faculty') { state.search[name] = ''; $(SEARCH_ID[name]).value = ''; }
         Object.values(VIEW_SECTIONS).flat().forEach(id => { $(id).hidden = true; });
         VIEW_SECTIONS[name].forEach(id => { $(id).hidden = false; });
         document.querySelectorAll('.sub-item').forEach(b => b.classList.toggle('active',
@@ -555,14 +618,18 @@
         document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.view === name && !a.dataset.target));
         $('department-toggle').classList.toggle('active', name === 'department');
         $('faculty-toggle').classList.toggle('active', name === 'faculty');
-        renderTable();
         if (name === 'dashboard') [pieChart, uniChart, schoolChart].forEach(c => c.resize());
         if (scopedCharts[name]) Object.values(scopedCharts[name]).forEach(c => c.resize());
         $('main').scrollTop = 0;
+        return refreshCurrent();
     }
 
-    $('search').addEventListener('input', (e) => { state.search = e.target.value; renderStudents(); });
-    $('dept-filter').addEventListener('change', (e) => { state.deptSelect = e.target.value; renderStudents(); });
+    const searchTimer = {};
+    Object.keys(TABLES).forEach(key => $(SEARCH_ID[key]).addEventListener('input', (e) => {
+        state.search[key] = e.target.value; pageOf[key] = 1;
+        clearTimeout(searchTimer[key]); searchTimer[key] = setTimeout(() => loadTable(key).catch(showLoadError), 300);   // asks the database after you stop typing
+    }));
+    $('dept-filter').addEventListener('change', (e) => { state.deptSelect = e.target.value; pageOf.students = 1; loadTable('students').catch(showLoadError); });
 
     /* Sidebar: Department / Faculty items open their own view, Students and Dashboard open theirs */
     document.querySelectorAll('.sub-item').forEach(btn => btn.addEventListener('click', () => {
@@ -570,35 +637,140 @@
         showView(isDept ? 'department' : 'faculty', isDept ? btn.dataset.department : btn.dataset.faculty);
     }));
     document.querySelectorAll('[data-soon]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); toast(a.dataset.soon + ': coming soon'); }));
-    document.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', (e) => {
+    document.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', async (e) => {
         e.preventDefault();
-        showView(a.dataset.view);
+        await showView(a.dataset.view);
         if (a.dataset.target) { document.querySelectorAll('[data-nav]').forEach(x => x.classList.toggle('active', x === a)); $(a.dataset.target).scrollIntoView({ behavior: 'smooth' }); }
     }));
 
-    /* ============ EDIT POPUP ============ */
-    let editing = null;
-    function openEdit(id) {
-        editing = students.find(s => s.student_id === id); if (!editing) return;
-        $('modal-sub').textContent = editing.student_id;
-        $('f-name').value = editing.name;       $('f-father').value = editing.father_name;
-        $('f-course').value = editing.course;   $('f-category').value = editing.category;
-        $('f-phone').value = editing.phone;     $('f-email').value = editing.email;
-        $('f-dob').value = editing.dob;         $('f-reason').value = '';
-        $('modal').classList.add('open'); $('modal').setAttribute('aria-hidden', 'false'); $('f-name').focus();
+    /* ============ REPORTS + PDF ============ */
+    let report = null, reportSeq = 0;
+
+    /* the same sections are used for the screen and for the PDF, so both always match */
+    function reportSections(r) {
+        const s = r.summary;
+        const total = r.categories.reduce((a, c) => a + c.count, 0) || 1;
+        const sections = [
+            { title: 'Summary', head: ['Total Students', 'University', 'School', 'R.C.A.'], rows: [[s.total, s.university, s.school, s.rca]] },
+            { title: 'Admission Overview', head: ['Level', ...STAGES],
+              rows: [['University', ...r.funnel.UNIVERSITY], ['School', ...r.funnel.SCHOOL], ['R.C.A.', ...r.funnel.RCA], ['Total', ...r.funnel.ALL]] },
+            { title: 'Students by Social Category', head: ['Category', 'Students', 'Share'],
+              rows: r.categories.map(c => [c.name, c.count, Math.round(c.count / total * 100) + '%']) },
+            { title: 'Branch and Course wise', head: ['Department', 'Course', 'Seats', 'Applied', 'Selected', 'Admitted', 'Vacant'],
+              rows: r.courses.map(c => [c.department.replace(/^Department Of /, ''), c.course, c.seats, c.applied, c.selected, c.admitted, c.vacant]) }
+        ];
+        if (r.students.length) sections.push({ title: 'Student List' + (s.total > r.students.length ? ` (first ${r.students.length} of ${s.total})` : ''),
+            head: ['Student ID', 'Name', 'Department', 'Course', 'Category'],
+            rows: r.students.map(x => [x.student_code, x.name, (x.department_name || 'School / R.C.A.').replace(/^Department Of /, ''), x.program_name, x.category]) });
+        return sections;
     }
-    function closeEdit() { $('modal').classList.remove('open'); $('modal').setAttribute('aria-hidden', 'true'); editing = null; }
+
+    async function loadReport() {
+        const seq = ++reportSeq;
+        report = null; $('rep-download').disabled = true;
+        $('rep-body').innerHTML = '<p class="empty">Making the report…</p>';
+        try {
+            const r = await api('GET', '/api/report?' + qs({ session: $('rep-session').value, department: $('rep-dept').value, students: $('rep-students').checked ? 1 : '' }));
+            if (seq !== reportSeq) return;
+            report = r;
+            $('rep-body').innerHTML = `<p class="rep-sub">Session ${esc(r.session)} · ${esc(r.department || 'All Departments')}</p>` + reportSections(r).map(sec =>
+                `<h4>${esc(sec.title)}</h4><div class="tbl-wrap"><table class="stu"><thead><tr>${sec.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>`
+                + `<tbody>${sec.rows.length ? sec.rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${sec.head.length}" class="empty">No data for this selection.</td></tr>`}</tbody></table></div>`
+            ).join('');
+            $('rep-download').disabled = false;
+        } catch (e) {
+            if (seq !== reportSeq) return;
+            $('rep-body').innerHTML = '<p class="empty">The report could not be made. Change a filter to try again.</p>';
+            showLoadError(e);
+        }
+    }
+
+    function downloadReport() {
+        if (!report) return;
+        if (!window.jspdf) return toast('PDF library did not load. Check your internet and reload the page.', 5000);
+        const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth(), pageH = doc.internal.pageSize.getHeight();
+        doc.setFontSize(16); doc.text('Jamia Millia Islamia - Admission Report', 14, 16);
+        doc.setFontSize(10);
+        doc.text(`Session ${report.session}  |  ${report.department || 'All Departments'}`, 14, 23);
+        doc.text('Generated on ' + new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }), pageW - 14, 23, { align: 'right' });
+        let y = 31;
+        reportSections(report).forEach(sec => {
+            if (y > pageH - 40) { doc.addPage(); y = 16; }          // keep a heading with its table
+            doc.setFontSize(12); doc.text(sec.title, 14, y);
+            doc.autoTable({ head: [sec.head], body: sec.rows.map(r => r.map(String)), startY: y + 3, theme: 'grid',
+                styles: { fontSize: 8.5 }, headStyles: { fillColor: [15, 31, 61] }, margin: { left: 14, right: 14 } });
+            y = doc.lastAutoTable.finalY + 10;
+        });
+        const pages = doc.getNumberOfPages();
+        for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.text(`Page ${i} of ${pages}`, pageW - 14, pageH - 7, { align: 'right' }); }
+        const branch = (report.department || 'all').replace(/[^a-z0-9]+/gi, '-');
+        doc.save(`JMI-report-${report.session}-${branch}.pdf`);
+    }
+    ['rep-session', 'rep-dept', 'rep-students'].forEach(id => $(id).addEventListener('change', loadReport));
+    $('rep-download').addEventListener('click', downloadReport);
+
+    /* ============ ADD / EDIT POPUP ============ */
+    let editing = null;                                    // null = "Add student", otherwise the student being edited
+    let programsLoaded = false;
+    async function ensurePrograms() {
+        if (programsLoaded) return;
+        const groups = {};
+        (await fetchPrograms()).data.forEach(p => { const g = p.department || (p.level === 'SCHOOL' ? 'School' : 'R.C.A.'); (groups[g] = groups[g] || []).push(p); });
+        $('f-program').innerHTML = Object.entries(groups).map(([g, list]) =>
+            `<optgroup label="${esc(g)}">${list.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('');
+        programsLoaded = true;
+    }
+    function openModal() { $('modal').classList.add('open'); $('modal').setAttribute('aria-hidden', 'false'); $('f-name').focus(); }
+    function closeEdit() { $('modal').classList.remove('open'); $('modal').setAttribute('aria-hidden', 'true'); editing = null; $('form-error').hidden = true; }
+    async function openEdit(id) {
+        const s = rowCache[id]; if (!s) return;
+        try { await ensurePrograms(); } catch (e) { return showLoadError(e); }
+        editing = s;
+        $('modal-title').textContent = 'Edit student'; $('modal-sub').textContent = s.student_id;
+        $('reason-text').textContent = 'Reason for correction (required)'; $('f-reason').required = true;
+        $('modal-save').textContent = 'Save changes';
+        $('f-name').value = s.name;           $('f-father').value = s.father_name;
+        $('f-program').value = s.program_id;  $('f-category').value = s.category;
+        $('f-phone').value = s.phone;         $('f-email').value = s.email;
+        $('f-dob').value = String(s.dob).slice(0, 10); $('f-reason').value = '';
+        $('form-error').hidden = true; openModal();
+    }
+    async function openAdd() {
+        try { await ensurePrograms(); } catch (e) { return showLoadError(e); }
+        editing = null;
+        $('modal-title').textContent = 'Add student'; $('modal-sub').textContent = 'New student is admitted in session ' + session();
+        $('reason-text').textContent = 'Note (optional)'; $('f-reason').required = false;
+        $('modal-save').textContent = 'Add student';
+        $('edit-form').reset(); $('form-error').hidden = true; openModal();
+    }
     ['stu-body', 'department-body', 'faculty-body'].forEach(id => $(id).addEventListener('click', (e) => { const b = e.target.closest('.btn-edit'); if (b) openEdit(b.dataset.id); }));
+    $('btn-add').addEventListener('click', openAdd);
     $('modal-cancel').addEventListener('click', closeEdit);
     $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeEdit(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeEdit(); closeDrawer(); } });
     $('edit-form').addEventListener('submit', async (e) => {
-        e.preventDefault(); if (!editing) return;
-        await saveStudent(editing.student_id, {
-            name: $('f-name').value.trim(), father_name: $('f-father').value.trim(), course: $('f-course').value.trim(),
-            category: $('f-category').value, phone: $('f-phone').value.trim(), email: $('f-email').value.trim(), dob: $('f-dob').value
-        }, $('f-reason').value.trim());
-        closeEdit(); await loadAll(); toast('Saved (demo data)');
+        e.preventDefault();
+        const payload = {
+            name: $('f-name').value.trim(), father_name: $('f-father').value.trim(), program_id: Number($('f-program').value),
+            category: $('f-category').value, phone: $('f-phone').value.trim(), email: $('f-email').value.trim(),
+            dob: $('f-dob').value, reason: $('f-reason').value.trim()
+        };
+        const btn = $('modal-save'); btn.disabled = true; $('form-error').hidden = true;
+        try {
+            if (editing) {
+                const res = await api('PUT', '/api/students/' + encodeURIComponent(editing.student_id), payload);
+                closeEdit(); toast(res.message, 3500);
+            } else {
+                const res = await api('POST', '/api/students', { ...payload, session: session() });
+                closeEdit(); toast(res.message, 3500);
+                state.search.students = ''; state.deptSelect = ''; $('search').value = ''; $('dept-filter').value = ''; pageOf.students = 1;   // so the new student is visible
+            }
+            await refreshCurrent();
+        } catch (err) {
+            const msgs = err.errors ? Object.values(err.errors).flat() : [err.message];
+            $('form-error').textContent = msgs.join(' '); $('form-error').hidden = false;
+        } finally { btn.disabled = false; }
     });
 
     /* ============ SIDEBAR OPEN / CLOSE + DROPDOWN LISTS ============ */
@@ -616,14 +788,12 @@
     toggleList('department-toggle', 'department-list');
     toggleList('faculty-toggle', 'faculty-list');
 
+
     /* ============ LOAD ============ */
-    async function loadAll() {
-        renderDashboard(await fetchDashboard($('session').value));
-        students = await fetchStudents();
-        renderTable();
-    }
-    $('btn-update').addEventListener('click', async () => { await loadAll(); toast('Data refreshed'); });
-    loadAll();
+    function resetAndRefresh() { Object.keys(pageOf).forEach(k => { pageOf[k] = 1; }); return refreshCurrent(); }
+    $('session').addEventListener('change', resetAndRefresh);
+    $('btn-update').addEventListener('click', async () => { await resetAndRefresh(); toast('Data refreshed'); });
+    refreshCurrent();
 </script>
 @endverbatim
 </x-layout>

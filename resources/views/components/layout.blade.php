@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@5.0.8/dist/jspdf.plugin.autotable.min.js"></script>
     <style>
         /* ===== JMI Admin Dashboard: styles (matches the prototype PDF) ===== */
         :root {
@@ -139,11 +141,33 @@
         .modal-box input, .modal-box select, .modal-box textarea { display: block; width: 100%; margin-top: 4px; font-size: 13px; font-weight: 400; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
         .modal-box .full { margin-bottom: 16px; }
         .actions { display: flex; justify-content: flex-end; gap: 10px; }
+        .btn-ghost:disabled { opacity: .45; cursor: default; }
+        .btn-update:disabled { opacity: .6; cursor: default; }
+        .tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; font-size: 10px; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
+        .tag-new { background: #dcfce7; color: #15803d; }
+        .tag-edit { background: #fef3c7; color: #b45309; }
+        tr.row-new td { background: #f6fef9; }
+        tr.row-edited td { background: #fffbeb; }
+        .pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 20px 14px; font-size: 12px; color: var(--muted); }
+        .pager[hidden] { display: none; }
+        .form-error { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 12px; }
+        #changes { margin-top: 22px; }
+        .changes { list-style: none; margin: 0; padding: 0; }
+        .changes li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid #eef2f7; font-size: 13px; }
+        .changes li .tag { margin: 2px 0 0; flex: none; }
+        .changes time { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+        .changes .muted2 { color: var(--muted); font-size: 12px; }
+        .changes .empty { display: block; color: var(--muted); }
         .btn-ghost { font-size: 12px; font-weight: 600; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
         .toast { position: fixed; right: 20px; bottom: 20px; background: var(--navy); color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 70; }
         .toast.show { opacity: 1; }
 
         /* ---------- Small screens ---------- */
+        .rep-body { padding: 20px; }
+        .rep-body h4 { font-size: 15px; margin: 22px 0 8px; }
+        .rep-sub { color: var(--muted); font-size: 13px; }
+        .rep-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+        #rep-session, #rep-dept { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 12px; max-width: 260px; }
         @media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2 { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 900px) {
             .brand img { height: 36px; } .fgrid { grid-template-columns: 1fr; }
